@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — an `api_key` that is asked for before every request (OpenAI)
+
+- `LLMConfig.api_key` accepts an `ApiKeyProvider` for `provider="openai"`: a
+  callable, sync or async, that returns the key and is called before every
+  request, streaming included. Use it for credentials that expire, such as an
+  OAuth access token, without rebuilding the client. `ApiKeyProvider` is
+  exported from `lauren_ai`. A string key behaves exactly as before.
+- The provider's own exception reaches the caller unchanged and no request is
+  sent; a provider returning anything but a non-empty `str` raises `TypeError`.
+- It requires `openai>=1.106.0`. Earlier releases accept a callable and send its
+  `repr` as the bearer token, so Lauren raises `AgentConfigError` there instead
+  of building the client. The declared `openai>=1.35` floor is unchanged,
+  because string keys still work on it.
+- A callable `api_key` for `anthropic`, `ollama` or `litellm` raises `ValueError`
+  when the config is created.
+- CI runs the unit suite on four `openai` SDK lines (`nox -s tests_openai_sdk`):
+  the 1.35 floor, and the newest 1.x, 2.x and 3.x.
+
 ### Fixed — Anthropic SDK 1.x and 2.x support
 
 - `AnthropicTransport` failed on every ordinary request with `anthropic` 1.x

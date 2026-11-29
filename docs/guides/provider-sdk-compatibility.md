@@ -65,6 +65,44 @@ modeled by Lauren. Known fields should be passed as direct arguments or in the
 provider namespace. Duplicate fields are rejected instead of silently
 overwritten.
 
+## Keys that refresh: an `api_key` provider
+
+A string `api_key` is fixed for the life of the client. For a credential that
+expires, such as an OAuth access token or a lease from a secrets manager, pass a
+callable instead. Lauren asks it for the key before **every** request, so the
+client never has to be rebuilt:
+
+~~~python
+from lauren_ai import LLMConfig
+
+
+async def current_token() -> str:
+    return await my_token_store.access_token()  # refresh inside, when it is due
+
+
+config = LLMConfig.for_openai(model="gpt-4o", api_key=current_token)
+~~~
+
+- The callable takes no arguments and returns a non-empty `str`. A coroutine
+  function and a plain function both work.
+- It is called once per request, including each streaming request, and is never
+  called when the config or the client is built. Lauren does not cache the
+  result: cache and refresh inside the callable, and make it safe to call from
+  concurrent requests.
+- An exception it raises reaches your code unchanged and no request is sent, so
+  it can signal "sign in again" with its own exception type. Returning anything
+  but a non-empty `str` raises `TypeError`, again before any request.
+- It is supported for `provider="openai"` only. Other providers raise
+  `ValueError` when the config is created. For Anthropic, the SDK's own
+  `credentials=` or `profile=` arguments (`anthropic>=0.98`) can be passed
+  through `client_options`.
+- It needs `openai>=1.106.0`. Older releases accept a callable and send its
+  `repr` as the bearer token, so Lauren refuses to build the client there and
+  raises `AgentConfigError` naming the installed version. A string key works on
+  every supported release.
+- A client passed with `client=` or `client_factory=` is yours: Lauren does not
+  apply `api_key` to it.
+
 ## Common request options
 
 The common completion API supports:

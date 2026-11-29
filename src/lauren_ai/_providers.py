@@ -110,20 +110,24 @@ class OpenAIClient:
             else:
                 if self._config is None:
                     raise RuntimeError("OpenAIClient requires config, client, or client_factory")
-                from lauren_ai._transport._openai import _require_openai  # noqa: PLC0415
+                from lauren_ai._transport._openai import (  # noqa: PLC0415
+                    _api_key_argument,
+                    _require_openai,
+                )
 
+                openai = _require_openai()
                 kwargs: dict[str, Any] = dict(self._config.client_options or {})
                 kwargs.setdefault("max_retries", 0)
                 kwargs.setdefault("timeout", self._config.timeout)
                 if self._config.api_key is not None:
-                    kwargs.setdefault("api_key", self._config.api_key)
+                    kwargs.setdefault("api_key", _api_key_argument(openai, self._config.api_key))
                 if self._config.base_url is not None:
                     kwargs.setdefault("base_url", self._config.base_url)
                 if self._config.default_headers is not None:
                     kwargs.setdefault("default_headers", dict(self._config.default_headers))
                 if self._config.default_query is not None:
                     kwargs.setdefault("default_query", dict(self._config.default_query))
-                self._client = _require_openai().AsyncOpenAI(**kwargs)
+                self._client = openai.AsyncOpenAI(**kwargs)
         return self._client
 
     def __getattr__(self, name: str) -> Any:

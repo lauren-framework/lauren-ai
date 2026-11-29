@@ -5,7 +5,7 @@ Frozen dataclasses that configure the LLM provider and agent behaviour.
 ### `LLMConfig`
 
 ```python
-class LLMConfig(provider: Literal['anthropic', 'openai', 'ollama', 'litellm'], model: str, api_key: str | None = None, base_url: str | None = None, default_headers: Mapping[str, str] | None = None, default_query: Mapping[str, Any] | None = None, client_options: Mapping[str, Any] | None = None, request_options: RequestOptions | None = None, max_tokens: int = 4096, temperature: float = 1.0, top_p: float | None = None, max_completion_tokens: int | None = None, timeout: float = 60.0, max_retries: int = 3, cache_system_prompt: bool = False, cache_tools: bool = False, cache_conversation: bool = False, embed_model: str | None = None, embed_dimensions: int | None = None)
+class LLMConfig(provider: Literal['anthropic', 'openai', 'ollama', 'litellm'], model: str, api_key: str | ApiKeyProvider | None = None, base_url: str | None = None, default_headers: Mapping[str, str] | None = None, default_query: Mapping[str, Any] | None = None, client_options: Mapping[str, Any] | None = None, request_options: RequestOptions | None = None, max_tokens: int = 4096, temperature: float = 1.0, top_p: float | None = None, max_completion_tokens: int | None = None, timeout: float = 60.0, max_retries: int = 3, cache_system_prompt: bool = False, cache_tools: bool = False, cache_conversation: bool = False, embed_model: str | None = None, embed_dimensions: int | None = None)
 ```
 
 Immutable configuration for an LLM provider connection.
@@ -18,8 +18,14 @@ Immutable configuration for an LLM provider connection.
 `"openai"`, `"ollama"`, or `"litellm"`. |
 | `model` | `str` | The model identifier, e.g. `"claude-opus-4-6"` or
 `"gpt-4o"`. |
-| `api_key` | `str | None` | Provider API key.  When *None* the provider-specific
-environment variable is used (e.g. `ANTHROPIC_API_KEY`). |
+| `api_key` | `str | ApiKeyProvider | None` | Provider API key.  When *None* the provider-specific
+environment variable is used (e.g. `ANTHROPIC_API_KEY`).  For
+`provider="openai"` it may instead be an `ApiKeyProvider`: a
+callable (sync or async) that returns the key and is called before
+every request, which suits short-lived tokens that refresh.  Other
+providers reject a callable with `ValueError`.  The OpenAI
+SDK must be `>=1.106.0` for this; older releases are refused when
+the client is built. |
 | `base_url` | `str | None` | Override the provider's default base URL.  Useful for
 proxies, self-hosted deployments, or Ollama. |
 | `default_headers` | `Mapping[str, str] | None` | Headers sent with every provider request.  Useful
@@ -72,7 +78,7 @@ the `LLMConfig` constructor. |
 #### `LLMConfig.for_openai`
 
 ```python
-def for_openai(cls, model: str = 'gpt-4o', api_key: str | None = None, kwargs: Any = {}) -> LLMConfig
+def for_openai(cls, model: str = 'gpt-4o', api_key: str | ApiKeyProvider | None = None, kwargs: Any = {}) -> LLMConfig
 ```
 
 Create a config pre-wired for OpenAI.
@@ -85,8 +91,9 @@ variable when *api_key* is `None`.
 | Name | Type | Description |
 |---|---|---|
 | `model` | `str` | OpenAI model identifier.  Defaults to `"gpt-4o"`. |
-| `api_key` | `str | None` | OpenAI API key.  Falls back to
-`os.environ["OPENAI_API_KEY"]`. |
+| `api_key` | `str | ApiKeyProvider | None` | OpenAI API key, or an `ApiKeyProvider` called
+before every request (requires `openai>=1.106.0`).  Falls back
+to `os.environ["OPENAI_API_KEY"]`. |
 | `kwargs` | `Any` | Additional keyword arguments forwarded verbatim to
 the `LLMConfig` constructor. |
 

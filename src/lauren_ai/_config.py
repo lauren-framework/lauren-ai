@@ -20,14 +20,15 @@ Example usage::
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 from lauren_ai._transport._options import RequestOptions
 
 __all__ = [
+    "ApiKeyProvider",
     "LLMConfig",
     "AgentConfig",
     "MODEL_CONTEXT_WINDOWS",
@@ -37,6 +38,15 @@ __all__ = [
 
 if TYPE_CHECKING:
     from lauren_ai._transport._mock import MockTransport
+
+
+#: A source of an API key that is asked for a fresh value before **every**
+#: provider request, so a short-lived token (an OAuth access token, a vault
+#: lease) can be refreshed without rebuilding the config.  It may be a plain
+#: callable or a coroutine function; it must return a non-empty ``str``.
+#: Currently supported for ``provider="openai"`` only, and requires
+#: ``openai>=1.106.0``.
+ApiKeyProvider: TypeAlias = Callable[[], Awaitable[str] | str]
 
 
 # ---------------------------------------------------------------------------
@@ -126,8 +136,14 @@ class LLMConfig:
         ``"gpt-4o"``.
     :type model: str
     :param api_key: Provider API key.  When *None* the provider-specific
-        environment variable is used (e.g. ``ANTHROPIC_API_KEY``).
-    :type api_key: str | None
+        environment variable is used (e.g. ``ANTHROPIC_API_KEY``).  For
+        ``provider="openai"`` it may instead be an :data:`ApiKeyProvider`: a
+        callable (sync or async) that returns the key and is called before
+        every request, which suits short-lived tokens that refresh.  Other
+        providers reject a callable with :class:`ValueError`.  The OpenAI
+        SDK must be ``>=1.106.0`` for this; older releases are refused when
+        the client is built.
+    :type api_key: str | ApiKeyProvider | None
     :param base_url: Override the provider's default base URL.  Useful for
         proxies, self-hosted deployments, or Ollama.
     :type base_url: str | None
@@ -171,7 +187,7 @@ class LLMConfig:
 
     provider: Literal["anthropic", "openai", "ollama", "litellm"]
     model: str
-    api_key: str | None = field(default=None)
+    api_key: str | ApiKeyProvider | None = field(default=None)
     base_url: str | None = field(default=None)
     default_headers: Mapping[str, str] | None = field(default=None)
     default_query: Mapping[str, Any] | None = field(default=None)
@@ -216,6 +232,11 @@ class LLMConfig:
             object.__setattr__(self, "client_options", MappingProxyType(dict(self.client_options)))
         if self.request_options is not None and not isinstance(self.request_options, RequestOptions):
             raise TypeError("request_options must be a RequestOptions instance")
+        if callable(self.api_key) and self.provider != "openai":
+            raise ValueError(
+                "api_key may be a callable only for provider='openai' "
+                f"(got provider={self.provider!r}); pass a str instead"
+            )
 
     # ------------------------------------------------------------------
     # Classmethods / factory helpers
@@ -258,7 +279,7 @@ class LLMConfig:
         cls,
         model: str = "gpt-4o",
         *,
-        api_key: str | None = None,
+        api_key: str | ApiKeyProvider | None = None,
         **kwargs: Any,
     ) -> LLMConfig:
         """Create a config pre-wired for OpenAI.
@@ -268,9 +289,10 @@ class LLMConfig:
 
         :param model: OpenAI model identifier.  Defaults to ``"gpt-4o"``.
         :type model: str
-        :param api_key: OpenAI API key.  Falls back to
-            ``os.environ["OPENAI_API_KEY"]``.
-        :type api_key: str | None
+        :param api_key: OpenAI API key, or an :data:`ApiKeyProvider` called
+            before every request (requires ``openai>=1.106.0``).  Falls back
+            to ``os.environ["OPENAI_API_KEY"]``.
+        :type api_key: str | ApiKeyProvider | None
         :param kwargs: Additional keyword arguments forwarded verbatim to
             the :class:`LLMConfig` constructor.
         :return: A fully-initialised :class:`LLMConfig` for OpenAI.
