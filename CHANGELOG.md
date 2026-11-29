@@ -334,6 +334,22 @@ per tool call with the full input JSON as `input_delta`.
   to present the `ToolContext`-compatible interface, including `agent_context`, `turn`,
   `session_id`, and MCP-specific pass-through methods like `report_progress` and `log`.
 
+### Added — Python 3.15
+
+- Python 3.15 is supported: it is in the package classifiers, in the noxfile's
+  `SUPPORTED_PYTHONS`, and in the `unit` and `integration` CI matrices.
+
+### Fixed — CI ran no tests on Python 3.11, 3.13 or 3.14
+
+- The `unit` and `integration` jobs installed the matrix interpreter and then
+  ran a nox session pinned to `PRIMARY_PYTHON` (3.12). On every other version
+  nox could not find 3.12, skipped the session and exited 0, so those jobs
+  passed without running a test. They now set `LAUREN_AI_PRIMARY_PYTHON` to the
+  matrix interpreter, so each job tests on the version it names.
+- A missing interpreter is now an error on CI (`CI` set) instead of a skipped
+  session. Locally it is still a skip, so contributors can run only the Python
+  versions they have installed.
+
 ## [1.1.0] - 2026-05-21
 
 ### Added
