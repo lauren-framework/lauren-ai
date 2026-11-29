@@ -92,6 +92,30 @@ jobs:
       - run: pip install nox
       - run: nox -s "tests_anthropic_sdk(${{ matrix.line }})" -- -q
 
+  # The dev environment installs no ``openai`` SDK, so the unit suite also runs
+  # with a real one on each line that matters for a callable ``api_key``: the
+  # declared floor (1.35), where a callable would be sent as its ``repr`` and
+  # Lauren must refuse it, and the newest 1.x, 2.x and 3.x, where the SDK calls
+  # it before every request.
+  openai-sdk:
+    name: openai SDK ${{ matrix.line }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        line: ["1.35", "1.x", "2.x", "3.x"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install nox
+      - run: nox -s "tests_openai_sdk(${{ matrix.line }})" -- -q
+
   coverage:
     name: coverage
     runs-on: ubuntu-latest

@@ -64,7 +64,10 @@ from lauren_ai import LLMConfig
 config = LLMConfig(
     provider="anthropic",        # "anthropic" | "openai" | "ollama" | "litellm" (required)
     model="claude-opus-4-6",     # Model ID (required)
-    api_key=None,                # API key; falls back to provider env var when None
+    api_key=None,                # API key; falls back to provider env var when None.
+                                 # provider="openai" also accepts an ApiKeyProvider: a sync or
+                                 # async callable returning the key, called before EVERY request
+                                 # (for tokens that refresh; needs openai>=1.106.0)
     base_url=None,               # Override provider base URL (proxies, self-hosted, Ollama)
     max_tokens=4096,             # Max output tokens (default: 4096)
     temperature=1.0,             # Sampling temperature 0.0–2.0 (default: 1.0)

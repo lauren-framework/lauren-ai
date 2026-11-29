@@ -26,14 +26,17 @@ Notes
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from typing import Any, Literal
 
-from lauren_ai._config import LLMConfig
+from lauren_ai._config import ApiKeyProvider, LLMConfig
 from lauren_ai._exceptions import (
+    AgentConfigError,
     AuthTransportError,
     ToolConversationIntegrityError,
     TransientTransportError,
@@ -78,6 +81,58 @@ def _require_openai() -> Any:
         return openai
     except ImportError as exc:
         raise ImportError(_OPENAI_IMPORT_ERROR) from exc
+
+
+#: First openai-python release whose async client calls a callable ``api_key``
+#: before every request.  Measured, not assumed: 1.105.0 and earlier *accept* the
+#: callable without error and send ``str(callable)`` as the bearer token, so the
+#: guard in :func:`_api_key_argument` is required, not a nicety.
+_CALLABLE_API_KEY_MIN_OPENAI: tuple[int, int, int] = (1, 106, 0)
+_VERSION_PREFIX = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def _openai_version(openai: Any) -> tuple[int, int, int] | None:
+    """The installed SDK version as ``(major, minor, patch)``, or ``None`` if unparseable."""
+    match = _VERSION_PREFIX.match(str(getattr(openai, "__version__", "")))
+    return (int(match[1]), int(match[2]), int(match[3])) if match else None
+
+
+def _api_key_argument(openai: Any, api_key: str | ApiKeyProvider) -> str | Callable[[], Awaitable[str]]:
+    """The value to pass as ``AsyncOpenAI(api_key=...)`` for a configured key.
+
+    A ``str`` is returned unchanged.  An :data:`~lauren_ai._config.ApiKeyProvider`
+    is wrapped so a plain function and a coroutine function both work (the SDK's
+    async client only accepts an awaitable one) and so a provider returning
+    anything but a non-empty ``str`` fails with a clear error that never echoes
+    the value.
+
+    :param openai: The imported ``openai`` module.
+    :param api_key: The configured key or key provider.
+    :raises AgentConfigError: If a provider is configured but the installed SDK
+        is older than ``openai>=1.106.0``.
+    """
+    if isinstance(api_key, str):
+        return api_key
+    version = _openai_version(openai)
+    if version is None or version < _CALLABLE_API_KEY_MIN_OPENAI:
+        # An unparseable version is refused too: the failure mode of an old SDK
+        # is silent (a bogus bearer token), so "unknown" must not mean "fine".
+        installed = getattr(openai, "__version__", "unknown")
+        raise AgentConfigError(
+            f"A callable api_key needs openai>=1.106.0 (installed: {installed}); "
+            "older releases send the callable's repr as the bearer token. "
+            "Upgrade openai, or pass the key as a str."
+        )
+
+    async def _resolve() -> str:
+        value = api_key()
+        if inspect.isawaitable(value):
+            value = await value
+        if not isinstance(value, str) or not value:
+            raise TypeError("the api_key provider must return a non-empty str")
+        return value
+
+    return _resolve
 
 
 # ---------------------------------------------------------------------------
@@ -434,7 +489,7 @@ class OpenAITransport:
             kwargs.setdefault("max_retries", 0)
             kwargs.setdefault("timeout", self._config.timeout)
             if self._config.api_key is not None:
-                kwargs.setdefault("api_key", self._config.api_key)
+                kwargs.setdefault("api_key", _api_key_argument(openai, self._config.api_key))
             if self._config.base_url is not None:
                 kwargs.setdefault("base_url", self._config.base_url)
             if self._config.default_headers is not None:

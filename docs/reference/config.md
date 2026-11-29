@@ -30,7 +30,7 @@ cfg = LLMConfig(
 |-------|------|---------|-------------|
 | `provider` | `Literal["anthropic", "openai", "ollama", "litellm"]` | required | The backend provider. |
 | `model` | `str` | required | The model identifier, e.g. `"claude-opus-4-6"` or `"gpt-4o"`. |
-| `api_key` | `str \| None` | `None` | Provider API key. When `None`, the provider-specific environment variable is used (e.g. `ANTHROPIC_API_KEY`). |
+| `api_key` | `str \| ApiKeyProvider \| None` | `None` | Provider API key. When `None`, the provider-specific environment variable is used (e.g. `ANTHROPIC_API_KEY`). For `provider="openai"` it may be an [`ApiKeyProvider`](#apikeyprovider): a callable asked for the key before every request. |
 | `base_url` | `str \| None` | `None` | Override the provider's default base URL. Useful for proxies, self-hosted deployments, or Ollama. |
 | `max_tokens` | `int` | `4096` | Maximum tokens to generate per completion call. |
 | `temperature` | `float` | `1.0` | Sampling temperature (0.0–2.0 for most providers). |
@@ -43,13 +43,25 @@ cfg = LLMConfig(
 
 ### Classmethods
 
+#### `ApiKeyProvider`
+
+```python
+ApiKeyProvider = Callable[[], Awaitable[str] | str]
+```
+
+A source of an API key that Lauren asks for a fresh value before every request.
+Pass one as `api_key` when the credential expires (an OAuth access token, a
+vault lease). Supported for `provider="openai"` only, and requires
+`openai>=1.106.0`. See
+[Keys that refresh](../guides/provider-sdk-compatibility.md#keys-that-refresh-an-api_key-provider).
+
 #### `LLMConfig.for_anthropic(model="claude-opus-4-6", *, api_key=None, **kwargs)`
 
 Creates a config pre-wired for Anthropic. Reads `ANTHROPIC_API_KEY` from the environment when `api_key` is `None`.
 
 #### `LLMConfig.for_openai(model="gpt-4o", *, api_key=None, **kwargs)`
 
-Creates a config pre-wired for OpenAI. Reads `OPENAI_API_KEY` from the environment when `api_key` is `None`.
+Creates a config pre-wired for OpenAI. Reads `OPENAI_API_KEY` from the environment when `api_key` is `None`. `api_key` may also be an [`ApiKeyProvider`](#apikeyprovider).
 
 #### `LLMConfig.for_ollama(model="llama3.2", *, base_url="http://localhost:11434", **kwargs)`
 

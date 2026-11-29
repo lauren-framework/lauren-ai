@@ -153,6 +153,34 @@ def tests_anthropic_sdk(session: nox.Session, anthropic_spec: str) -> None:
     session.run("pytest", str(TESTS_DIR / "unit"), *args)
 
 
+# The ``openai`` SDK lines that differ for a callable ``api_key``.  The declared
+# floor (1.35) accepts a callable and sends its ``repr`` as the bearer token, so
+# Lauren has to refuse it there; 1.106.0 is the first release that calls it
+# before each request.  The dev environment installs no ``openai`` at all, so
+# without this matrix neither behaviour is exercised against a real SDK.
+OPENAI_SDK_LINES = {
+    "1.35": "==1.35.0",
+    "1.x": ">=1.106,<2",
+    "2.x": ">=2,<3",
+    "3.x": ">=3,<4",
+}
+
+
+@nox.session(python=PRIMARY_PYTHON, name="tests_openai_sdk")
+@nox.parametrize("openai_spec", list(OPENAI_SDK_LINES.values()), ids=list(OPENAI_SDK_LINES))
+def tests_openai_sdk(session: nox.Session, openai_spec: str) -> None:
+    """Run the unit tests against one line of the ``openai`` SDK.
+
+    ``nox -s tests_openai_sdk`` runs all four lines;
+    ``nox -s "tests_openai_sdk(3.x)"`` runs one.
+    """
+    _install_dev(session)
+    session.run("uv", "pip", "install", f"openai{openai_spec}", external=True)
+    session.run("python", "-c", "import openai; print('openai', openai.__version__)")
+    args = session.posargs or ["-q"]
+    session.run("pytest", str(TESTS_DIR / "unit"), *args)
+
+
 @nox.session(python=PRIMARY_PYTHON, name="tests_verbose")
 def tests_verbose(session: nox.Session) -> None:
     """Run the full test suite with verbose output."""

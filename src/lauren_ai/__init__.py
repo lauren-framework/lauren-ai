@@ -47,6 +47,7 @@ __all__ = [
     "__version__",
     # Config
     "LLMConfig",
+    "ApiKeyProvider",
     "AgentConfig",
     "MODEL_CONTEXT_WINDOWS",
     "DEFAULT_CONTEXT_WINDOW",
@@ -330,6 +331,7 @@ from lauren_ai._config import (
     DEFAULT_CONTEXT_WINDOW,
     MODEL_CONTEXT_WINDOWS,
     AgentConfig,
+    ApiKeyProvider,
     LLMConfig,
     context_window_for,
 )
