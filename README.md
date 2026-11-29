@@ -134,7 +134,7 @@ core ideas:
 
 ## Requirements
 
-Python **3.11**, **3.12**, **3.13**, and **3.14** are supported. Core
+Python **3.11**, **3.12**, **3.13**, **3.14**, and **3.15** are supported. Core
 dependencies:
 
 * [Lauren](https://github.com/lauren-framework/lauren-framework) - the host web

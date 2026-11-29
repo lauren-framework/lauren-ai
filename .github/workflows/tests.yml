@@ -28,7 +28,12 @@ jobs:
       matrix:
         # AI/LLM companion packages are Linux-first; the core transport layer
         # and mock infrastructure do not have OS-specific behaviour.
-        python: ["3.11", "3.12", "3.13", "3.14"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    env:
+      # The nox sessions run on ``PRIMARY_PYTHON`` (3.12 unless this is set).
+      # Without it every job in this matrix asked nox for 3.12, found only
+      # the matrix interpreter, skipped the session and passed with no tests.
+      LAUREN_AI_PRIMARY_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -47,7 +52,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13", "3.14"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    env:
+      # See the unit job: makes the session run on the matrix interpreter.
+      LAUREN_AI_PRIMARY_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
