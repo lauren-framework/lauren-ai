@@ -68,7 +68,7 @@ DOCS_REQUIREMENTS = ROOT / "docs-requirements.txt"
 # env var so contributors / CI can pin to whatever interpreter is installed
 # without editing this file.
 PRIMARY_PYTHON = os.environ.get("LAUREN_AI_PRIMARY_PYTHON", "3.12")
-SUPPORTED_PYTHONS = ["3.11", "3.12", "3.13", "3.14"]
+SUPPORTED_PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
 # Default sessions when running ``nox`` with no -s argument.
 nox.options.sessions = [
@@ -81,9 +81,11 @@ nox.options.sessions = [
     "prek",
 ]
 nox.options.reuse_existing_virtualenvs = True
-# ``error_on_missing_interpreters = False`` lets contributors run only the
-# Python versions they have installed locally; CI explicitly installs all.
-nox.options.error_on_missing_interpreters = False
+# Locally a missing interpreter skips the session, so contributors can run only
+# the Python versions they have installed.  On CI it is an error: a skipped
+# session exits 0, which is how the 3.11, 3.13 and 3.14 jobs used to pass
+# without running a single test.
+nox.options.error_on_missing_interpreters = bool(os.environ.get("CI"))
 nox.options.stop_on_first_error = False
 
 
