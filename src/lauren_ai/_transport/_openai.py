@@ -177,6 +177,53 @@ def _actionable_provider_message(exc: Exception) -> str:
     return message
 
 
+def _classify_openai_exception(exc: Exception, *, provider: str) -> TransportError | None:
+    """Classify an OpenAI SDK exception into a Lauren transport error.
+
+    Shared by :class:`OpenAITransport` and
+    :class:`~lauren_ai._transport._openai_responses.OpenAIResponsesTransport`
+    so both map the SDK's exception types identically; only the *provider*
+    label on the resulting error differs.
+
+    :param exc: The exception raised by the OpenAI SDK.
+    :param provider: The provider label to put on the transport error.
+    :return: A :class:`TransportError` subclass, or ``None`` when *exc* is not an
+        OpenAI SDK error (or the SDK is not importable).
+    """
+    try:
+        import openai as _openai  # noqa: PLC0415
+    except ImportError:
+        return None
+
+    status_code: int | None = getattr(exc, "status_code", None)
+
+    if isinstance(exc, _openai.RateLimitError):
+        return TransientTransportError(str(exc), status_code=429, provider=provider, cause=exc)
+    if isinstance(exc, _openai.InternalServerError):
+        return TransientTransportError(str(exc), status_code=status_code or 500, provider=provider, cause=exc)
+    if isinstance(exc, _openai.AuthenticationError):
+        return AuthTransportError(str(exc), status_code=status_code or 401, provider=provider, cause=exc)
+    if isinstance(exc, _openai.PermissionDeniedError):
+        return AuthTransportError(str(exc), status_code=status_code or 403, provider=provider, cause=exc)
+    if isinstance(exc, _openai.APIStatusError):
+        code = status_code or 0
+        if code in (429,):
+            return TransientTransportError(str(exc), status_code=code, provider=provider, cause=exc)
+        if code >= 500:
+            return TransientTransportError(str(exc), status_code=code, provider=provider, cause=exc)
+        if code in (401, 403):
+            return AuthTransportError(str(exc), status_code=code, provider=provider, cause=exc)
+        return TransportError(
+            _actionable_provider_message(exc),
+            status_code=code,
+            provider=provider,
+            cause=exc,
+        )
+    if isinstance(exc, _openai.APIConnectionError):
+        return TransientTransportError(str(exc), provider=provider, cause=exc)
+    return None
+
+
 def _content_block_to_openai(block: Any) -> dict[str, Any]:
     """Convert a :class:`~lauren_ai._transport.ContentBlock` (or plain dict) to OpenAI format.
 
@@ -528,58 +575,7 @@ class OpenAITransport:
         :return: Classified :class:`TransportError` or ``None``.
         :rtype: TransportError | None
         """
-        try:
-            import openai as _openai  # noqa: PLC0415
-        except ImportError:
-            return None
-
-        status_code: int | None = getattr(exc, "status_code", None)
-
-        if isinstance(exc, _openai.RateLimitError):
-            return TransientTransportError(
-                str(exc),
-                status_code=429,
-                provider="openai",
-                cause=exc,
-            )
-        if isinstance(exc, _openai.InternalServerError):
-            return TransientTransportError(
-                str(exc),
-                status_code=status_code or 500,
-                provider="openai",
-                cause=exc,
-            )
-        if isinstance(exc, _openai.AuthenticationError):
-            return AuthTransportError(
-                str(exc),
-                status_code=status_code or 401,
-                provider="openai",
-                cause=exc,
-            )
-        if isinstance(exc, _openai.PermissionDeniedError):
-            return AuthTransportError(
-                str(exc),
-                status_code=status_code or 403,
-                provider="openai",
-                cause=exc,
-            )
-        if isinstance(exc, _openai.APIStatusError):
-            code = status_code or 0
-            if code in (429,):
-                return TransientTransportError(str(exc), status_code=code, provider="openai", cause=exc)
-            if code >= 500:
-                return TransientTransportError(str(exc), status_code=code, provider="openai", cause=exc)
-            if code in (401, 403):
-                return AuthTransportError(str(exc), status_code=code, provider="openai", cause=exc)
-            return TransportError(
-                _actionable_provider_message(exc),
-                status_code=code,
-                provider="openai",
-                cause=exc,
-            )
-        if isinstance(exc, _openai.APIConnectionError):
-            return TransientTransportError(str(exc), provider="openai", cause=exc)
-        return None
+        return _classify_openai_exception(exc, provider="openai")
 
     def _build_call_kwargs(
         self,

@@ -76,6 +76,7 @@ src/lauren_ai/
 │   ├── _multimodal.py      # ImageContent, AudioContent, DocumentContent
 │   ├── _ollama.py          # Ollama transport
 │   ├── _openai.py          # OpenAI-compatible transport (also used for OpenRouter)
+│   ├── _openai_responses.py # OpenAI Responses API transport (provider="openai_responses")
 │   └── _structured.py      # StructuredLLM
 └── testing.py              # AgentTestClient, MockTransport re-export
 ```

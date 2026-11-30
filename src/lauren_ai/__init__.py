@@ -48,6 +48,7 @@ __all__ = [
     # Config
     "LLMConfig",
     "ApiKeyProvider",
+    "ResponsesOptions",
     "AgentConfig",
     "MODEL_CONTEXT_WINDOWS",
     "DEFAULT_CONTEXT_WINDOW",
@@ -64,6 +65,7 @@ __all__ = [
     "OpenAIRequestOptions",
     "AnthropicRequestOptions",
     "Embedding",
+    "OpenAIResponsesTransport",
     # Multimodal content types (Section 38)
     "ImageContent",
     "AudioContent",
@@ -333,6 +335,7 @@ from lauren_ai._config import (
     AgentConfig,
     ApiKeyProvider,
     LLMConfig,
+    ResponsesOptions,
     context_window_for,
 )
 
@@ -647,6 +650,7 @@ from lauren_ai._transport._multimodal import (
     ImageContent,
     UnsupportedContentError,
 )
+from lauren_ai._transport._openai_responses import OpenAIResponsesTransport
 
 # ---------------------------------------------------------------------------
 # Structured output (Section 37)

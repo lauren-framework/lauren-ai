@@ -32,7 +32,7 @@ pip install "lauren-ai[all]"
 | Extra | Provides |
 |---|---|
 | `anthropic` | `AnthropicTransport` (Claude models) |
-| `openai` | `OpenAITransport` (GPT-4o, o1, o3) |
+| `openai` | `OpenAITransport` (GPT-4o, o1, o3; Chat Completions) and `OpenAIResponsesTransport` (OpenAI Responses API) |
 | `litellm` | `LiteLLMTransport` (Gemini, Cohere, Bedrock, Azure, …) |
 | `pgvector` | `PgVectorStore` (PostgreSQL + pgvector) |
 | `chroma` | `ChromaStore` |
