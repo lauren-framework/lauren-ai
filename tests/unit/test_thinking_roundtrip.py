@@ -14,7 +14,7 @@ full round-trip:
 from __future__ import annotations
 
 from dataclasses import replace as dc_replace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -127,7 +127,7 @@ class TestStreamCapture:
             {"type": "message_delta", "stop_reason": "end_turn"},
         ]
         client = MagicMock()
-        client.messages.stream = MagicMock(return_value=_fake_stream(events))
+        client.messages.create = AsyncMock(return_value=_fake_stream(events))
 
         chunks = [c async for c in transport._stream(client, {"model": "test", "messages": []})]
         assert any(c.thinking_delta == "I should check the file" for c in chunks)
@@ -142,7 +142,7 @@ class TestStreamCapture:
             {"type": "message_delta", "stop_reason": "end_turn"},
         ]
         client = MagicMock()
-        client.messages.stream = MagicMock(return_value=_fake_stream(events))
+        client.messages.create = AsyncMock(return_value=_fake_stream(events))
 
         chunks = [c async for c in transport._stream(client, {"model": "test", "messages": []})]
         assert any(c.redacted_thinking_data == "OPAQUE==" for c in chunks)

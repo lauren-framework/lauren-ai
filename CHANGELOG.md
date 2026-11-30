@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Anthropic transport no longer crashes on an Anthropic-compatible provider that omits
+  or nulls a field Anthropic itself always sends. `AnthropicTransport` streamed through
+  `client.messages.stream()`, whose helper folds every event into a running message
+  snapshot that the transport never reads. On a stream without `usage`, or whose text or
+  thinking block starts as `null`, that snapshot code raised `AttributeError` or
+  `TypeError` (`'NoneType' object has no attribute 'output_tokens'`, `unsupported operand
+  type(s) for +=: 'NoneType' and 'str'`) inside the SDK, and every turn failed
+  identically. The transport now reads the raw event stream, `create(stream=True)`, and
+  handles the same events as before.
+- A `null` token count in a streamed `message_delta` or a plain response now reports `0`
+  instead of leaking `None` into `TokenUsage`.
+
 ## [1.8.0] - 2026-11-30
 
 ### Added — OpenAI Responses transport (`provider="openai_responses"`)

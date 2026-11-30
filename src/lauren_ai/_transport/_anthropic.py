@@ -349,7 +349,7 @@ def _undeclared_sampling_params(method: object) -> frozenset[str]:
     A callable that accepts ``**kwargs`` or whose signature cannot be inspected
     (a test double, for example) is treated as accepting everything.
 
-    :param method: An SDK ``messages.create`` or ``messages.stream`` callable.
+    :param method: The SDK's ``messages.create`` callable.
     :return: The subset of :data:`_SAMPLING_PARAMS` the callable does not declare.
     """
     try:
@@ -407,7 +407,7 @@ def _adapt_sampling_params(client: object, method: object, call_kwargs: dict[str
       rejects it (SDK 2.x), because sending it would fail every request.
 
     :param client: The ``anthropic.AsyncAnthropic`` client the call is made on.
-    :param method: The ``messages.create`` or ``messages.stream`` callable.
+    :param method: The SDK's ``messages.create`` callable.
     :param call_kwargs: The keyword arguments about to be passed to *method*.
     """
     undeclared = _undeclared_sampling_params(method)
@@ -529,7 +529,7 @@ class AnthropicTransport:
     * Extended thinking (``thinking=True``).
     * Automatic retries with exponential back-off on
       :class:`~lauren_ai._exceptions.TransientTransportError`.
-    * Streaming via ``client.messages.stream``.
+    * Streaming via ``client.messages.create(stream=True)`` (raw events).
     * ``count_tokens`` via the beta messages token-counting endpoint.
 
     :param config: LLM configuration for this transport.
@@ -887,7 +887,9 @@ class AnthropicTransport:
             call_kwargs["timeout"] = effective_options.timeout
 
         messages_api = getattr(client, "messages", None)
-        sdk_method = getattr(messages_api, "stream" if stream else "create", None)
+        # Both the streaming and the plain call go through ``messages.create``: the streaming
+        # one passes ``stream=True`` and reads raw events (see ``_stream``).
+        sdk_method = getattr(messages_api, "create", None)
         if sdk_method is not None:
             _adapt_sampling_params(client, sdk_method, call_kwargs)
 
@@ -962,8 +964,8 @@ class AnthropicTransport:
         """
         usage_obj = getattr(response, "usage", None)
         usage = TokenUsage(
-            input_tokens=getattr(usage_obj, "input_tokens", 0),
-            output_tokens=getattr(usage_obj, "output_tokens", 0),
+            input_tokens=getattr(usage_obj, "input_tokens", 0) or 0,
+            output_tokens=getattr(usage_obj, "output_tokens", 0) or 0,
             cache_read_tokens=getattr(usage_obj, "cache_read_input_tokens", 0) or 0,
             cache_write_tokens=getattr(usage_obj, "cache_creation_input_tokens", 0) or 0,
             provider_metadata={"estimated": usage_obj is None} if usage_obj is not None else {"estimated": True},
@@ -1011,10 +1013,15 @@ class AnthropicTransport:
         :return: Async iterator of chunks.
         :rtype: AsyncIterator[CompletionChunk]
         """
-        # We need to use the streaming context manager from the Anthropic SDK.
-        # The pattern is: async with client.messages.stream(**kwargs) as stream:
+        # Read the raw event stream (``create(stream=True)``), not ``messages.stream()``.
+        # That helper folds every event into a running message snapshot, which this method
+        # never reads, and the snapshot code raises ``AttributeError``/``TypeError`` on a
+        # provider that omits or nulls a field Anthropic itself always sends (``usage``, a
+        # text or thinking block's initial value). Anthropic-compatible proxies serving other
+        # vendors' models do exactly that, and every turn then fails the same way. The raw
+        # events carry everything handled below, and are parsed without that assumption.
         try:
-            async with client.messages.stream(**call_kwargs) as stream:
+            async with await client.messages.create(**call_kwargs, stream=True) as stream:
                 _current_tool_use_id: str | None = None
                 _current_tool_name: str | None = None
                 # Tool blocks where the name was empty on content_block_start.
@@ -1108,7 +1115,7 @@ class AnthropicTransport:
                         if usage_obj is not None:
                             usage = TokenUsage(
                                 input_tokens=0,
-                                output_tokens=getattr(usage_obj, "output_tokens", 0),
+                                output_tokens=getattr(usage_obj, "output_tokens", 0) or 0,
                             )
 
                         # Fall back to a non-streaming call when any tool block had
