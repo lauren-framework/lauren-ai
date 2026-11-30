@@ -28,9 +28,9 @@ cfg = LLMConfig(
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `provider` | `Literal["anthropic", "openai", "ollama", "litellm"]` | required | The backend provider. |
+| `provider` | `Literal["anthropic", "openai", "openai_responses", "ollama", "litellm"]` | required | The backend provider. `"openai"` uses Chat Completions; `"openai_responses"` uses the OpenAI Responses API. |
 | `model` | `str` | required | The model identifier, e.g. `"claude-opus-4-6"` or `"gpt-4o"`. |
-| `api_key` | `str \| ApiKeyProvider \| None` | `None` | Provider API key. When `None`, the provider-specific environment variable is used (e.g. `ANTHROPIC_API_KEY`). For `provider="openai"` it may be an [`ApiKeyProvider`](#apikeyprovider): a callable asked for the key before every request. |
+| `api_key` | `str \| ApiKeyProvider \| None` | `None` | Provider API key. When `None`, the provider-specific environment variable is used (e.g. `ANTHROPIC_API_KEY`). For `provider="openai"` or `"openai_responses"` it may be an [`ApiKeyProvider`](#apikeyprovider): a callable asked for the key before every request. |
 | `base_url` | `str \| None` | `None` | Override the provider's default base URL. Useful for proxies, self-hosted deployments, or Ollama. |
 | `max_tokens` | `int` | `4096` | Maximum tokens to generate per completion call. |
 | `temperature` | `float` | `1.0` | Sampling temperature (0.0–2.0 for most providers). |
@@ -40,6 +40,7 @@ cfg = LLMConfig(
 | `cache_tools` | `bool` | `False` | Enable Anthropic prompt caching for tool definitions. No-op on other providers. |
 | `embed_model` | `str \| None` | `None` | Model to use for embedding calls. Defaults to `model` when `None`. |
 | `embed_dimensions` | `int \| None` | `None` | Desired embedding dimensionality for providers that support truncated embeddings. |
+| `responses_options` | `ResponsesOptions \| None` | `None` | Mechanics of the OpenAI Responses transport (`store`, `stream_only`, `omit`, `request_transform`). Only valid with `provider="openai_responses"`. See [`ResponsesOptions`](#responsesoptions). |
 
 ### Classmethods
 
@@ -51,9 +52,27 @@ ApiKeyProvider = Callable[[], Awaitable[str] | str]
 
 A source of an API key that Lauren asks for a fresh value before every request.
 Pass one as `api_key` when the credential expires (an OAuth access token, a
-vault lease). Supported for `provider="openai"` only, and requires
-`openai>=1.106.0`. See
+vault lease). Supported for `provider="openai"` and `provider="openai_responses"`,
+and requires `openai>=1.106.0`. See
 [Keys that refresh](../guides/provider-sdk-compatibility.md#keys-that-refresh-an-api_key-provider).
+
+#### `ResponsesOptions`
+
+```python
+@dataclass(frozen=True)
+class ResponsesOptions:
+    store: bool | None = None
+    stream_only: bool = False
+    omit: frozenset[str] = frozenset()
+    request_transform: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+```
+
+Generic hooks for services that accept only part of the Responses API; carried on
+`LLMConfig.responses_options`. `store` is sent as the `store` field when set.
+`stream_only` always streams and assembles a non-streaming `complete()` from the
+stream. `omit` names top-level request fields that are never sent.
+`request_transform` receives the finished request body last and returns the body
+to send. See [Adjusting the request](../guides/provider-sdk-compatibility.md#adjusting-the-request-responsesoptions).
 
 #### `LLMConfig.for_anthropic(model="claude-opus-4-6", *, api_key=None, **kwargs)`
 
@@ -62,6 +81,10 @@ Creates a config pre-wired for Anthropic. Reads `ANTHROPIC_API_KEY` from the env
 #### `LLMConfig.for_openai(model="gpt-4o", *, api_key=None, **kwargs)`
 
 Creates a config pre-wired for OpenAI. Reads `OPENAI_API_KEY` from the environment when `api_key` is `None`. `api_key` may also be an [`ApiKeyProvider`](#apikeyprovider).
+
+#### `LLMConfig.for_openai_responses(model="gpt-4o", *, api_key=None, responses_options=None, **kwargs)`
+
+Creates a config pre-wired for the OpenAI Responses API (`provider="openai_responses"`). Reads `OPENAI_API_KEY` from the environment when `api_key` is `None`; `api_key` may also be an [`ApiKeyProvider`](#apikeyprovider). See [the Responses transport](../guides/provider-sdk-compatibility.md#the-openai-responses-transport).
 
 #### `LLMConfig.for_ollama(model="llama3.2", *, base_url="http://localhost:11434", **kwargs)`
 

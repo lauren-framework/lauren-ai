@@ -43,7 +43,7 @@ cfg, mock = LLMConfig.for_testing()
 from lauren_ai import LLMConfig
 
 cfg = LLMConfig(
-    provider="anthropic",       # "anthropic" | "openai" | "ollama" | "litellm"
+    provider="anthropic",       # "anthropic" | "openai" | "openai_responses" | "ollama" | "litellm"
     model="claude-opus-4-6",
     api_key="sk-ant-...",
     max_tokens=4096,            # max output tokens per call

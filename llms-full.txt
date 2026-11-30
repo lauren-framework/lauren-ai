@@ -62,12 +62,13 @@ from lauren_ai import LLMConfig
 
 # Direct construction — provider is required
 config = LLMConfig(
-    provider="anthropic",        # "anthropic" | "openai" | "ollama" | "litellm" (required)
+    provider="anthropic",        # "anthropic" | "openai" | "openai_responses" | "ollama" | "litellm" (required)
     model="claude-opus-4-6",     # Model ID (required)
     api_key=None,                # API key; falls back to provider env var when None.
-                                 # provider="openai" also accepts an ApiKeyProvider: a sync or
-                                 # async callable returning the key, called before EVERY request
-                                 # (for tokens that refresh; needs openai>=1.106.0)
+                                 # provider="openai" and "openai_responses" also accept an
+                                 # ApiKeyProvider: a sync or async callable returning the key,
+                                 # called before EVERY request (for tokens that refresh;
+                                 # needs openai>=1.106.0)
     base_url=None,               # Override provider base URL (proxies, self-hosted, Ollama)
     max_tokens=4096,             # Max output tokens (default: 4096)
     temperature=1.0,             # Sampling temperature 0.0–2.0 (default: 1.0)
@@ -77,11 +78,13 @@ config = LLMConfig(
     cache_tools=False,           # Anthropic prompt caching for tool definitions
     embed_model=None,            # Embedding model (defaults to model when None)
     embed_dimensions=None,       # Desired embedding dimensionality
+    responses_options=None,      # ResponsesOptions; only with provider="openai_responses"
 )
 
 # Recommended factory methods
 config = LLMConfig.for_anthropic(model="claude-opus-4-6")  # reads ANTHROPIC_API_KEY
 config = LLMConfig.for_openai(model="gpt-4o")              # reads OPENAI_API_KEY
+config = LLMConfig.for_openai_responses(model="gpt-4o")    # OpenAI Responses API; reads OPENAI_API_KEY
 config = LLMConfig.for_ollama(model="llama3.2")            # base_url="http://localhost:11434"
 cfg, mock = LLMConfig.for_testing()                        # returns (LLMConfig, MockTransport)
 ```
@@ -132,6 +135,35 @@ from lauren_ai._transport._anthropic import AnthropicTransport
 
 transport = AnthropicTransport(config)  # Takes a LLMConfig
 ```
+
+### `OpenAIResponsesTransport` and `ResponsesOptions`
+
+```python
+from lauren_ai import LLMConfig, OpenAIResponsesTransport, ResponsesOptions
+
+# Selected by provider="openai_responses"; talks to POST /v1/responses (openai>=1.97.2)
+config = LLMConfig.for_openai_responses(
+    model="gpt-4o",
+    api_key=async_token_provider,            # str, or a callable asked before EVERY request
+    responses_options=ResponsesOptions(
+        store=False,                         # sent as "store"; None = service default
+        stream_only=True,                    # always stream; complete(stream=False) assembles it
+        omit=frozenset({"temperature"}),     # top-level fields that are never sent
+        request_transform=lambda body: body, # sees the finished request body, runs last
+    ),
+)
+transport = OpenAIResponsesTransport(config)  # normally built for you by LLMModule.for_root(config)
+```
+
+`system` becomes `instructions`; tool calls and results become `function_call` /
+`function_call_output` items matched by call id; tools are flat non-strict
+function entries; `max_tokens` becomes `max_output_tokens`; the full history is
+resent each call (no `previous_response_id`). Stop sequences are not sent (the API
+has none), `embed` raises `NotImplementedError`, `count_tokens` is an estimate,
+`reasoning_content` carries reasoning summaries when requested via
+`RequestOptions(provider={"reasoning": {"summary": "auto"}})` and is never replayed.
+Errors are classified like `OpenAITransport`; a failure inside a stream is classified
+by its code and keeps it on `__cause__` (`ResponsesStreamError`).
 
 ### `MockTransport`
 

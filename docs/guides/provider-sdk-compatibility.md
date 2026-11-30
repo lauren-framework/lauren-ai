@@ -92,8 +92,8 @@ config = LLMConfig.for_openai(model="gpt-4o", api_key=current_token)
 - An exception it raises reaches your code unchanged and no request is sent, so
   it can signal "sign in again" with its own exception type. Returning anything
   but a non-empty `str` raises `TypeError`, again before any request.
-- It is supported for `provider="openai"` only. Other providers raise
-  `ValueError` when the config is created. For Anthropic, the SDK's own
+- It is supported for `provider="openai"` and `provider="openai_responses"`.
+  Other providers raise `ValueError` when the config is created. For Anthropic, the SDK's own
   `credentials=` or `profile=` arguments (`anthropic>=0.98`) can be passed
   through `client_options`.
 - It needs `openai>=1.106.0`. Older releases accept a callable and send its
@@ -102,6 +102,127 @@ config = LLMConfig.for_openai(model="gpt-4o", api_key=current_token)
   every supported release.
 - A client passed with `client=` or `client_factory=` is yours: Lauren does not
   apply `api_key` to it.
+
+## The OpenAI Responses transport
+
+`provider="openai_responses"` talks to `POST /v1/responses` through the SDK's
+`client.responses` resource, where `provider="openai"` talks to Chat
+Completions. It implements the same `Transport` protocol, so agents, tools,
+streaming, memory and guardrails work unchanged.
+
+~~~python
+from lauren_ai import LLMConfig, LLMModule
+
+config = LLMConfig.for_openai_responses(model="gpt-4o")  # reads OPENAI_API_KEY
+llm = LLMModule.for_root(config).llm_service_instance
+~~~
+
+`api_key` may be an `ApiKeyProvider` here too, with the same per-request
+resolution and the same `openai>=1.106.0` requirement as
+[above](#keys-that-refresh-an-api_key-provider): two requests carry two tokens.
+
+How a call is translated:
+
+| Lauren | Responses request |
+|---|---|
+| `system` | `instructions` (never a system-role item; a `system` message found in the history is folded into `instructions`) |
+| user / assistant text | `input` message items |
+| assistant tool call | `function_call` item, `call_id` = the tool-use id |
+| tool result | `function_call_output` item with the same `call_id` |
+| tool schemas | flat `{"type": "function", "name", "parameters", "strict": false}` entries in `tools` |
+| `max_tokens` / `max_completion_tokens` | `max_output_tokens` (`max_completion_tokens` wins) |
+| `temperature` | `temperature`, unless it is the default `1.0` or the model rejects it (`o1`, `o3`, `o4`, `gpt-5` families) |
+| `top_p` | `top_p` |
+| `RequestOptions(provider={"reasoning_effort": ...})` | `reasoning: {"effort": ...}` |
+| other `RequestOptions.provider` and `extra_body` fields | top-level request fields |
+
+The whole history is resent in `input` on every call; the transport never uses
+`previous_response_id`, so it works with `store=False`.
+
+Streams map to `CompletionChunk`s: `response.output_text.delta` to `delta`,
+function-call argument events to `ToolCallDelta` (keyed by the call id),
+reasoning summary and reasoning text deltas to `reasoning_content_delta`, and
+`response.completed` to the usage and the stop reason (`tool_use` when the
+response holds function calls). `response.incomplete` is `max_tokens`. A turn is
+successful only after `response.completed` or `response.incomplete`: a stream
+that ends without either raises `TransientTransportError`.
+
+Things to know:
+
+- **Reasoning summaries are opt-in.** Ask for them with
+  `RequestOptions(provider={"reasoning": {"summary": "auto"}})`; some
+  organisations must be verified before the service returns them.
+  `reasoning_content` is for display. It is not replayed in the next request.
+- **Stop sequences are not sent.** The Responses API has no such field; the
+  transport logs one warning per transport instance.
+- **`embed` raises `NotImplementedError`.** Use a `for_openai` config for
+  embeddings. `count_tokens` is an estimate, like `OpenAITransport`'s.
+- **No native structured parser.** `structured_complete` is absent, so
+  `StructuredLLM` uses its portable strategy.
+- **Errors** are classified exactly as `OpenAITransport` classifies them (same
+  exception types and status codes; `provider` is `"openai_responses"`), and the
+  SDK exception, with the service's `code` and `param`, stays in `__cause__`. A
+  failure reported inside a stream (`response.failed`, an `error` event) is
+  classified by its `code`: `rate_limit_exceeded` and `server_error` are
+  transient, the rest are not retried. Its `__cause__` is a
+  `ResponsesStreamError` carrying the same `code` and `param`.
+- **Retries.** `max_retries` applies to non-streaming calls, including the
+  assembled non-streaming call below. A call that returns a stream is never
+  retried, because chunks may already have reached the caller.
+
+### Adjusting the request: `ResponsesOptions`
+
+A service that accepts only part of the Responses API (a gateway, a plan-based
+endpoint) can state its subset on the config. The options are mechanics only;
+they encode no policy for any particular service.
+
+~~~python
+from lauren_ai import LLMConfig, ResponsesOptions
+
+
+def reshape(body: dict) -> dict:
+    tools = body.pop("tools", [])
+    body["input"] = [*body["input"], {"type": "additional_tools", "tools": tools}]
+    return body
+
+
+config = LLMConfig.for_openai_responses(
+    model="gpt-5",
+    api_key=current_token,
+    responses_options=ResponsesOptions(
+        store=False,                                  # send "store": false
+        stream_only=True,                             # always stream; complete() assembles it
+        omit=frozenset({"temperature", "top_p", "max_output_tokens"}),
+        request_transform=reshape,                    # sees the finished body, runs last
+    ),
+)
+~~~
+
+- `store`: when not `None`, sent as `store`.
+- `stream_only`: always sends `stream: true`. `complete(stream=False)` reads the
+  stream to its end and returns a `Completion` (retried like any non-streaming
+  call). For endpoints that reject non-streaming requests.
+- `omit`: top-level request fields that are never sent, however they were set
+  (arguments, `RequestOptions.provider`, `extra_body`). `model`, `input` and
+  `stream` cannot be omitted.
+- `request_transform`: called last with the finished request body, the exact JSON
+  object that goes on the wire, and returns the body to send. It may remove or
+  reshape fields, including `input` items and `tools`. It must return a `dict` and
+  must not change `stream`. Fields the installed SDK's `responses.create` has no
+  parameter for travel in `extra_body`, so a field the transform adds reaches the
+  wire on every supported SDK.
+
+`responses_options` is valid only with `provider="openai_responses"`.
+
+### SDK floor
+
+The transport needs `openai>=1.97.2`. The Responses API is in the SDK from
+1.66.0, but releases before 1.97.2 do not decode the stream's `error` event (they
+turn it into an untyped `ResponseAudioDeltaEvent`), which would hide the
+service's error code behind a generic "stream ended" failure. An older SDK raises
+`AgentConfigError` naming the installed version when the client is built. A
+callable `api_key` still needs `openai>=1.106.0`. `nox -s tests_openai_sdk` runs
+the contract tests against 1.35, 1.97.2, 1.106.0 and the newest 1.x, 2.x and 3.x.
 
 ## Common request options
 

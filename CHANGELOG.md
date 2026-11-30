@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — OpenAI Responses transport (`provider="openai_responses"`)
+
+- `LLMConfig(provider="openai_responses", ...)` and
+  `LLMConfig.for_openai_responses(...)` talk to `POST /v1/responses` through the
+  OpenAI SDK's `responses` resource, with `OpenAIResponsesTransport` implementing
+  the same `Transport` protocol as every other provider: `complete` (streaming and
+  non-streaming), `count_tokens` (an estimate) and `embed` (raises
+  `NotImplementedError`: the Responses API has no embeddings). `system` becomes
+  `instructions`, tool calls and results become `function_call` and
+  `function_call_output` items matched by call id, `max_tokens` becomes
+  `max_output_tokens`, and the whole history is resent on every call (no
+  `previous_response_id`, so `store=False` works). Stream events map to
+  `CompletionChunk`s: text, `ToolCallDelta`s keyed by call id, reasoning summaries
+  as `reasoning_content_delta`, and `response.completed` / `response.incomplete`
+  to the usage and stop reason. A stream that ends without either raises
+  `TransientTransportError`.
+- `ResponsesOptions` (`LLMConfig.responses_options`) adjusts the mechanics for a
+  service that accepts only part of the API: `store`, `stream_only` (always
+  stream; a non-streaming `complete()` assembles the stream), `omit` (top-level
+  fields that are never sent) and `request_transform` (sees the finished request
+  body last). They are generic hooks and encode no service's policy. Fields the
+  installed SDK's `responses.create` has no parameter for travel in `extra_body`.
+- `ApiKeyProvider` works for the new provider with the same per-request
+  resolution and the same `openai>=1.106.0` guard as `provider="openai"`: two
+  requests carry two different tokens. `LLMConfig` only widens its check (a
+  callable `api_key` is now also accepted for `openai_responses`).
+- Exception classification is shared with `OpenAITransport`
+  (`_classify_openai_exception`), so both map SDK errors identically; the
+  `provider` on the error is `"openai_responses"`. A failure reported inside a
+  stream (`response.failed`, an `error` event, or an SDK `APIError` raised for
+  `{"error": ...}` data) is classified by its code and keeps it on `__cause__`.
+- `LLMModule` reports `supports_responses` capabilities for the provider and
+  registers the native `OpenAIClient` and `OpenAIResponsesService` (not the
+  Realtime service).
+- Requires `openai>=1.97.2`. The Responses API is in the SDK from 1.66.0, but
+  releases before 1.97.2 do not decode the stream's `error` event (the SDK yields
+  an untyped `ResponseAudioDeltaEvent`), which would hide the service's error code.
+  An older SDK raises `AgentConfigError`. The floor comes from running the new
+  contract tests over every 1.x release from 1.66.0. `nox -s tests_openai_sdk` and
+  CI now also run 1.97.2 and 1.106.0 (the first release with a callable `api_key`).
+- Stop sequences are not sent (the Responses API has none; one warning per
+  transport). `reasoning_content` is not replayed. Nothing in this change was run
+  against the live OpenAI API: the tests use hand-built fixtures in the shapes of
+  the SDK's own `openai.types.responses` models, decoded by the real SDK in
+  `tests/unit/test_openai_responses_sdk_contract.py`.
+- No existing provider changes behaviour. `OpenAITransport._classify_exception`
+  now delegates to the shared function with identical results.
+
 ### Added — an `api_key` that is asked for before every request (OpenAI)
 
 - `LLMConfig.api_key` accepts an `ApiKeyProvider` for `provider="openai"`: a

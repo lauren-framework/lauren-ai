@@ -29,6 +29,7 @@ from lauren_ai._transport._options import RequestOptions
 
 __all__ = [
     "ApiKeyProvider",
+    "ResponsesOptions",
     "LLMConfig",
     "AgentConfig",
     "MODEL_CONTEXT_WINDOWS",
@@ -44,9 +45,62 @@ if TYPE_CHECKING:
 #: provider request, so a short-lived token (an OAuth access token, a vault
 #: lease) can be refreshed without rebuilding the config.  It may be a plain
 #: callable or a coroutine function; it must return a non-empty ``str``.
-#: Currently supported for ``provider="openai"`` only, and requires
-#: ``openai>=1.106.0``.
+#: Currently supported for ``provider="openai"`` and
+#: ``provider="openai_responses"``, and requires ``openai>=1.106.0``.
 ApiKeyProvider: TypeAlias = Callable[[], Awaitable[str] | str]
+
+
+@dataclass(frozen=True)
+class ResponsesOptions:
+    """Mechanics of the OpenAI Responses transport that a deployment may need to adjust.
+
+    Carried on :attr:`LLMConfig.responses_options` and read only by
+    ``provider="openai_responses"``.  The options are generic hooks: they encode
+    no policy for any one service.  A service that accepts only a subset of the
+    Responses API (a gateway, a plan-based endpoint) states that subset here.
+
+    :param store: When not ``None``, sent as the request's ``store`` field.
+        ``None`` leaves it to the service default.  With ``store=False`` the
+        service keeps no conversation state, so the transport always resends the
+        whole history in ``input`` and never uses ``previous_response_id``.
+    :param stream_only: Always send ``stream: true``.  A ``complete(stream=False)``
+        call reads the stream to its end and assembles the
+        :class:`~lauren_ai._transport.Completion` itself.  For endpoints that
+        reject non-streaming requests.
+    :param omit: Names of top-level request fields that are never sent, however
+        they were set (for example ``{"temperature", "max_output_tokens"}``).
+        Applied to the finished request body, including fields that arrived
+        through ``RequestOptions.provider`` or ``extra_body``.
+    :param request_transform: Called last, with the finished request body
+        (the JSON the SDK will send) and returning the body to send.  It may
+        remove or reshape fields, including the ``input`` items and ``tools``.
+        It must not change ``stream`` (the transport relies on it).  It may
+        return the same dict, mutated, or a new one.
+    """
+
+    store: bool | None = None
+    stream_only: bool = False
+    omit: frozenset[str] = frozenset()
+    request_transform: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+
+    def __post_init__(self) -> None:
+        if self.store is not None and not isinstance(self.store, bool):
+            raise TypeError("ResponsesOptions.store must be a bool or None")
+        if not isinstance(self.stream_only, bool):
+            raise TypeError("ResponsesOptions.stream_only must be a bool")
+        if isinstance(self.omit, (str, bytes)):
+            # A bare string would silently become a set of single characters.
+            raise TypeError("ResponsesOptions.omit must be a collection of field names, not a str")
+        omit = frozenset(self.omit)
+        if not all(isinstance(name, str) and name for name in omit):
+            raise TypeError("ResponsesOptions.omit must contain non-empty str field names")
+        object.__setattr__(self, "omit", omit)
+        if self.request_transform is not None and not callable(self.request_transform):
+            raise TypeError("ResponsesOptions.request_transform must be callable or None")
+
+
+#: Providers whose ``api_key`` may be an :data:`ApiKeyProvider`.
+_CALLABLE_API_KEY_PROVIDERS = frozenset({"openai", "openai_responses"})
 
 
 # ---------------------------------------------------------------------------
@@ -130,14 +184,16 @@ class LLMConfig:
     """Immutable configuration for an LLM provider connection.
 
     :param provider: The backend provider.  One of ``"anthropic"``,
-        ``"openai"``, ``"ollama"``, or ``"litellm"``.
-    :type provider: Literal["anthropic", "openai", "ollama", "litellm"]
+        ``"openai"`` (Chat Completions), ``"openai_responses"`` (the OpenAI
+        Responses API), ``"ollama"``, or ``"litellm"``.
+    :type provider: Literal["anthropic", "openai", "openai_responses", "ollama", "litellm"]
     :param model: The model identifier, e.g. ``"claude-opus-4-6"`` or
         ``"gpt-4o"``.
     :type model: str
     :param api_key: Provider API key.  When *None* the provider-specific
         environment variable is used (e.g. ``ANTHROPIC_API_KEY``).  For
-        ``provider="openai"`` it may instead be an :data:`ApiKeyProvider`: a
+        ``provider="openai"`` and ``provider="openai_responses"`` it may
+        instead be an :data:`ApiKeyProvider`: a
         callable (sync or async) that returns the key and is called before
         every request, which suits short-lived tokens that refresh.  Other
         providers reject a callable with :class:`ValueError`.  The OpenAI
@@ -183,9 +239,13 @@ class LLMConfig:
     :param embed_dimensions: Desired embedding dimensionality.  Passed to
         providers that support truncated embeddings.
     :type embed_dimensions: int | None
+    :param responses_options: Mechanics of the OpenAI Responses transport
+        (``store``, ``stream_only``, ``omit``, ``request_transform``).  Valid
+        only with ``provider="openai_responses"``.
+    :type responses_options: ResponsesOptions | None
     """
 
-    provider: Literal["anthropic", "openai", "ollama", "litellm"]
+    provider: Literal["anthropic", "openai", "openai_responses", "ollama", "litellm"]
     model: str
     api_key: str | ApiKeyProvider | None = field(default=None)
     base_url: str | None = field(default=None)
@@ -209,6 +269,8 @@ class LLMConfig:
     # Embeddings
     embed_model: str | None = field(default=None)
     embed_dimensions: int | None = field(default=None)
+    # OpenAI Responses transport mechanics (``provider="openai_responses"`` only)
+    responses_options: ResponsesOptions | None = field(default=None)
 
     def __post_init__(self) -> None:
         """Validate and snapshot mapping-valued configuration.
@@ -232,11 +294,18 @@ class LLMConfig:
             object.__setattr__(self, "client_options", MappingProxyType(dict(self.client_options)))
         if self.request_options is not None and not isinstance(self.request_options, RequestOptions):
             raise TypeError("request_options must be a RequestOptions instance")
-        if callable(self.api_key) and self.provider != "openai":
+        if callable(self.api_key) and self.provider not in _CALLABLE_API_KEY_PROVIDERS:
             raise ValueError(
-                "api_key may be a callable only for provider='openai' "
+                "api_key may be a callable only for provider='openai' or provider='openai_responses' "
                 f"(got provider={self.provider!r}); pass a str instead"
             )
+        if self.responses_options is not None:
+            if not isinstance(self.responses_options, ResponsesOptions):
+                raise TypeError("responses_options must be a ResponsesOptions instance")
+            if self.provider != "openai_responses":
+                raise ValueError(
+                    f"responses_options applies only to provider='openai_responses' (got provider={self.provider!r})"
+                )
 
     # ------------------------------------------------------------------
     # Classmethods / factory helpers
@@ -303,6 +372,44 @@ class LLMConfig:
             provider="openai",
             model=model,
             api_key=resolved_key,
+            **kwargs,
+        )
+
+    @classmethod
+    def for_openai_responses(
+        cls,
+        model: str = "gpt-4o",
+        *,
+        api_key: str | ApiKeyProvider | None = None,
+        responses_options: ResponsesOptions | None = None,
+        **kwargs: Any,
+    ) -> LLMConfig:
+        """Create a config pre-wired for the OpenAI Responses API.
+
+        Uses ``provider="openai_responses"``, which talks to ``POST /v1/responses``
+        instead of Chat Completions.  The API key is read from the
+        ``OPENAI_API_KEY`` environment variable when *api_key* is ``None``.
+
+        :param model: Model identifier.  Defaults to ``"gpt-4o"``.
+        :type model: str
+        :param api_key: API key, or an :data:`ApiKeyProvider` called before every
+            request (requires ``openai>=1.106.0``).  Falls back to
+            ``os.environ["OPENAI_API_KEY"]``.
+        :type api_key: str | ApiKeyProvider | None
+        :param responses_options: Transport mechanics such as ``store``,
+            ``stream_only``, ``omit`` and ``request_transform``.
+        :type responses_options: ResponsesOptions | None
+        :param kwargs: Additional keyword arguments forwarded verbatim to
+            the :class:`LLMConfig` constructor.
+        :return: A fully-initialised :class:`LLMConfig` for the Responses API.
+        :rtype: LLMConfig
+        """
+        resolved_key = api_key or os.environ.get("OPENAI_API_KEY")
+        return cls(
+            provider="openai_responses",
+            model=model,
+            api_key=resolved_key,
+            responses_options=responses_options,
             **kwargs,
         )
 

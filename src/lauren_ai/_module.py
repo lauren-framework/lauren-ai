@@ -111,6 +111,17 @@ def _build_transport(
                 cause=exc,
             ) from exc
 
+    if config.provider == "openai_responses":
+        try:
+            from lauren_ai._transport._openai_responses import OpenAIResponsesTransport  # noqa: PLC0415
+
+            return OpenAIResponsesTransport(config, client=client_override, client_factory=client_factory)
+        except ImportError as exc:
+            raise AgentConfigError(
+                "OpenAI Responses transport requires the 'openai' package.  Install it with: pip install openai",
+                cause=exc,
+            ) from exc
+
     if config.provider == "ollama":
         try:
             from lauren_ai._transport._ollama import OllamaTransport  # noqa: PLC0415
@@ -134,7 +145,8 @@ def _build_transport(
             ) from exc
 
     raise AgentConfigError(
-        f"Unknown LLM provider: {config.provider!r}.  Supported providers: 'anthropic', 'openai', 'ollama', 'litellm'."
+        f"Unknown LLM provider: {config.provider!r}.  Supported providers: 'anthropic', 'openai', "
+        "'openai_responses', 'ollama', 'litellm'."
     )
 
 
@@ -341,6 +353,14 @@ class LLMService:
                 supports_responses=True,
                 supports_realtime=True,
             )
+        if provider == "openai_responses":
+            return ProviderCapabilities(
+                provider=provider,
+                model=resolved_model,
+                supports_tools=True,
+                supports_streaming=True,
+                supports_responses=True,
+            )
         if provider == "anthropic":
             return ProviderCapabilities(
                 provider=provider,
@@ -532,6 +552,17 @@ class LLMModule:
                         (OpenAIClient, native_client),
                         (OpenAIResponsesService, OpenAIResponsesService(native_client, signals=signals)),
                         (OpenAIRealtimeService, OpenAIRealtimeService(native_client)),
+                    ]
+                )
+            elif config.provider == "openai_responses":
+                # The same SDK client and credentials back the native Responses
+                # facade.  The Realtime service is not registered: this provider
+                # is about the Responses API only.
+                native_client = OpenAIClient(config, client_factory=get_client if callable(get_client) else None)
+                native_instances.extend(
+                    [
+                        (OpenAIClient, native_client),
+                        (OpenAIResponsesService, OpenAIResponsesService(native_client, signals=signals)),
                     ]
                 )
             elif config.provider == "anthropic":

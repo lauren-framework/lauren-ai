@@ -153,13 +153,18 @@ def tests_anthropic_sdk(session: nox.Session, anthropic_spec: str) -> None:
     session.run("pytest", str(TESTS_DIR / "unit"), *args)
 
 
-# The ``openai`` SDK lines that differ for a callable ``api_key``.  The declared
-# floor (1.35) accepts a callable and sends its ``repr`` as the bearer token, so
-# Lauren has to refuse it there; 1.106.0 is the first release that calls it
-# before each request.  The dev environment installs no ``openai`` at all, so
-# without this matrix neither behaviour is exercised against a real SDK.
+# The ``openai`` SDK lines that differ for a callable ``api_key`` and for the
+# Responses transport.  The declared floor (1.35) accepts a callable and sends its
+# ``repr`` as the bearer token, so Lauren has to refuse it there, and it has no
+# Responses API at all.  1.97.2 is the oldest release the Responses transport
+# supports (earlier ones do not decode the stream's ``error`` event); 1.106.0 is
+# the first that calls a callable ``api_key`` before each request.  The dev
+# environment installs no ``openai`` at all, so without this matrix none of this
+# is exercised against a real SDK.
 OPENAI_SDK_LINES = {
     "1.35": "==1.35.0",
+    "1.97": "==1.97.2",
+    "1.106": "==1.106.0",
     "1.x": ">=1.106,<2",
     "2.x": ">=2,<3",
     "3.x": ">=3,<4",
@@ -171,7 +176,7 @@ OPENAI_SDK_LINES = {
 def tests_openai_sdk(session: nox.Session, openai_spec: str) -> None:
     """Run the unit tests against one line of the ``openai`` SDK.
 
-    ``nox -s tests_openai_sdk`` runs all four lines;
+    ``nox -s tests_openai_sdk`` runs every line;
     ``nox -s "tests_openai_sdk(3.x)"`` runs one.
     """
     _install_dev(session)

@@ -5,7 +5,7 @@ Frozen dataclasses that configure the LLM provider and agent behaviour.
 ### `LLMConfig`
 
 ```python
-class LLMConfig(provider: Literal['anthropic', 'openai', 'ollama', 'litellm'], model: str, api_key: str | ApiKeyProvider | None = None, base_url: str | None = None, default_headers: Mapping[str, str] | None = None, default_query: Mapping[str, Any] | None = None, client_options: Mapping[str, Any] | None = None, request_options: RequestOptions | None = None, max_tokens: int = 4096, temperature: float = 1.0, top_p: float | None = None, max_completion_tokens: int | None = None, timeout: float = 60.0, max_retries: int = 3, cache_system_prompt: bool = False, cache_tools: bool = False, cache_conversation: bool = False, embed_model: str | None = None, embed_dimensions: int | None = None)
+class LLMConfig(provider: Literal['anthropic', 'openai', 'openai_responses', 'ollama', 'litellm'], model: str, api_key: str | ApiKeyProvider | None = None, base_url: str | None = None, default_headers: Mapping[str, str] | None = None, default_query: Mapping[str, Any] | None = None, client_options: Mapping[str, Any] | None = None, request_options: RequestOptions | None = None, max_tokens: int = 4096, temperature: float = 1.0, top_p: float | None = None, max_completion_tokens: int | None = None, timeout: float = 60.0, max_retries: int = 3, cache_system_prompt: bool = False, cache_tools: bool = False, cache_conversation: bool = False, embed_model: str | None = None, embed_dimensions: int | None = None, responses_options: ResponsesOptions | None = None)
 ```
 
 Immutable configuration for an LLM provider connection.
@@ -14,13 +14,15 @@ Immutable configuration for an LLM provider connection.
 
 | Name | Type | Description |
 |---|---|---|
-| `provider` | `Literal['anthropic', 'openai', 'ollama', 'litellm']` | The backend provider.  One of `"anthropic"`,
-`"openai"`, `"ollama"`, or `"litellm"`. |
+| `provider` | `Literal['anthropic', 'openai', 'openai_responses', 'ollama', 'litellm']` | The backend provider.  One of `"anthropic"`,
+`"openai"` (Chat Completions), `"openai_responses"` (the OpenAI
+Responses API), `"ollama"`, or `"litellm"`. |
 | `model` | `str` | The model identifier, e.g. `"claude-opus-4-6"` or
 `"gpt-4o"`. |
 | `api_key` | `str | ApiKeyProvider | None` | Provider API key.  When *None* the provider-specific
 environment variable is used (e.g. `ANTHROPIC_API_KEY`).  For
-`provider="openai"` it may instead be an `ApiKeyProvider`: a
+`provider="openai"` and `provider="openai_responses"` it may
+instead be an `ApiKeyProvider`: a
 callable (sync or async) that returns the key and is called before
 every request, which suits short-lived tokens that refresh.  Other
 providers reject a callable with `ValueError`.  The OpenAI
@@ -50,6 +52,9 @@ definitions.  No-op on other providers. |
 `model` when *None*. |
 | `embed_dimensions` | `int | None` | Desired embedding dimensionality.  Passed to
 providers that support truncated embeddings. |
+| `responses_options` | `ResponsesOptions | None` | Mechanics of the OpenAI Responses transport
+(`store`, `stream_only`, `omit`, `request_transform`).  Valid
+only with `provider="openai_responses"`. |
 
 #### `LLMConfig.for_anthropic`
 
@@ -98,6 +103,33 @@ to `os.environ["OPENAI_API_KEY"]`. |
 the `LLMConfig` constructor. |
 
 **Returns:** `LLMConfig` — A fully-initialised `LLMConfig` for OpenAI.
+
+#### `LLMConfig.for_openai_responses`
+
+```python
+def for_openai_responses(cls, model: str = 'gpt-4o', api_key: str | ApiKeyProvider | None = None, responses_options: ResponsesOptions | None = None, kwargs: Any = {}) -> LLMConfig
+```
+
+Create a config pre-wired for the OpenAI Responses API.
+
+Uses `provider="openai_responses"`, which talks to `POST /v1/responses`
+instead of Chat Completions.  The API key is read from the
+`OPENAI_API_KEY` environment variable when *api_key* is `None`.
+
+**Parameters:**
+
+| Name | Type | Description |
+|---|---|---|
+| `model` | `str` | Model identifier.  Defaults to `"gpt-4o"`. |
+| `api_key` | `str | ApiKeyProvider | None` | API key, or an `ApiKeyProvider` called before every
+request (requires `openai>=1.106.0`).  Falls back to
+`os.environ["OPENAI_API_KEY"]`. |
+| `responses_options` | `ResponsesOptions | None` | Transport mechanics such as `store`,
+`stream_only`, `omit` and `request_transform`. |
+| `kwargs` | `Any` | Additional keyword arguments forwarded verbatim to
+the `LLMConfig` constructor. |
+
+**Returns:** `LLMConfig` — A fully-initialised `LLMConfig` for the Responses API.
 
 #### `LLMConfig.for_ollama`
 
