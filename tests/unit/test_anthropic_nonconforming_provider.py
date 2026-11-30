@@ -18,12 +18,14 @@ from dataclasses import replace as dc_replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
-import anthropic
 import pytest
 
 from lauren_ai import LLMConfig
 from lauren_ai._transport import CompletionChunk
 from lauren_ai._transport._anthropic import AnthropicTransport
+
+# The Anthropic SDK is an optional extra: the sessions that do not install it skip this module.
+anthropic = pytest.importorskip("anthropic")
 
 
 def _sse(events: list[tuple[str, dict[str, object]]]) -> bytes:
@@ -90,7 +92,7 @@ def _message_start(**extra: object) -> tuple[str, dict[str, object]]:
 def _text_block() -> list[tuple[str, dict[str, object]]]:
     start = {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}
     delta = {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hello"}}
-    stop = {"type": "content_block_stop", "index": 0}
+    stop: dict[str, object] = {"type": "content_block_stop", "index": 0}
     return [("content_block_start", start), ("content_block_delta", delta), ("content_block_stop", stop)]
 
 
@@ -160,18 +162,18 @@ async def test_a_text_or_thinking_block_that_starts_null_is_survived() -> None:
 
 @pytest.mark.asyncio
 async def test_a_conforming_stream_still_yields_text_tool_calls_and_usage() -> None:
-    tool_start = {
+    tool_start: dict[str, object] = {
         "type": "content_block_start",
         "index": 0,
         "content_block": {"type": "tool_use", "id": "toolu_1", "name": "search", "input": {}},
     }
-    tool_delta = {
+    tool_delta: dict[str, object] = {
         "type": "content_block_delta",
         "index": 0,
         "delta": {"type": "input_json_delta", "partial_json": '{"q": "x"}'},
     }
     stop = {"type": "content_block_stop", "index": 0}
-    final = (
+    final: tuple[str, dict[str, object]] = (
         "message_delta",
         {
             "type": "message_delta",
