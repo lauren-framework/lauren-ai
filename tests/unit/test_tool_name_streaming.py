@@ -553,6 +553,22 @@ class TestOpenAITransportStreamingFix:
 # ---------------------------------------------------------------------------
 
 
+def _create_returning(stream: Any, fallback: Any = None) -> Any:
+    """A fake ``messages.create``: the event stream for ``stream=True``, else *fallback*.
+
+    The transport reads the raw event stream through ``create(stream=True)`` and, when a tool
+    block arrives without a name, makes one plain ``create`` call to recover it.
+    """
+
+    async def create(**kwargs: Any) -> Any:
+        if kwargs.get("stream"):
+            return stream
+        assert fallback is not None, "an unexpected non-streaming call"
+        return await fallback(**kwargs)
+
+    return create
+
+
 def _fake_anthropic_events(events: list[dict]) -> Any:
     """Return a fake Anthropic streaming context manager."""
 
@@ -623,7 +639,7 @@ class TestAnthropicTransportToolName:
         ]
 
         mock_client = MagicMock()
-        mock_client.messages.stream = MagicMock(return_value=_fake_anthropic_events(events))
+        mock_client.messages.create = _create_returning(_fake_anthropic_events(events))
 
         call_kwargs = {"model": "test", "messages": []}
         chunks: list[CompletionChunk] = []
@@ -831,8 +847,7 @@ class TestAnthropicTransportEmptyNameFallback:
             return fb_resp
 
         mock_client = MagicMock()
-        mock_client.messages.stream = MagicMock(return_value=_fake_anthropic_events_empty_name(events))
-        mock_client.messages.create = fake_create
+        mock_client.messages.create = _create_returning(_fake_anthropic_events_empty_name(events), fake_create)
 
         call_kwargs = {"model": "test", "messages": []}
         chunks: list[CompletionChunk] = []
@@ -885,8 +900,7 @@ class TestAnthropicTransportEmptyNameFallback:
             return fb_resp
 
         mock_client = MagicMock()
-        mock_client.messages.stream = MagicMock(return_value=_fake_anthropic_events_empty_name(events))
-        mock_client.messages.create = fake_create
+        mock_client.messages.create = _create_returning(_fake_anthropic_events_empty_name(events), fake_create)
 
         call_kwargs = {"model": "test", "messages": []}
         chunks: list[CompletionChunk] = []
@@ -935,8 +949,7 @@ class TestAnthropicTransportEmptyNameFallback:
             fallback_call_count += 1
 
         mock_client = MagicMock()
-        mock_client.messages.stream = MagicMock(return_value=_fake_anthropic_events_empty_name(events))
-        mock_client.messages.create = fake_create
+        mock_client.messages.create = _create_returning(_fake_anthropic_events_empty_name(events), fake_create)
 
         call_kwargs = {"model": "test", "messages": []}
         async for _ in transport._stream(mock_client, call_kwargs):
