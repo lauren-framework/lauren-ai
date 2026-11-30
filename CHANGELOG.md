@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-30
+
 ### Added — OpenAI Responses transport (`provider="openai_responses"`)
 
 - `LLMConfig(provider="openai_responses", ...)` and
@@ -54,6 +56,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/unit/test_openai_responses_sdk_contract.py`.
 - No existing provider changes behaviour. `OpenAITransport._classify_exception`
   now delegates to the shared function with identical results.
+
+## [Earlier, not yet rolled up (1.2.0 to 1.7.0)]
+
+These entries were left under `[Unreleased]` while 1.2.0 to 1.7.0 shipped, and are kept
+as written. Each is already in a published release.
 
 ### Added — an `api_key` that is asked for before every request (OpenAI)
 
